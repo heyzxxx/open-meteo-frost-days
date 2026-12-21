@@ -1,0 +1,7 @@
+# Конфигурация подготовлена с помощью Codex.
+services:
+  clean:
+    build: .
+    volumes:
+      - ./data:/app/data
+      - ./data/raw:/app/data/raw:ro
