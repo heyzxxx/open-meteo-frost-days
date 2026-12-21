@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from math import isfinite
 from pathlib import Path
 from statistics import quantiles
+from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 
@@ -146,8 +147,8 @@ def find_outliers(rows: list[Observation]) -> set[tuple[str, date]]:
     return outliers
 
 
-def write_clean_csv(rows: list[Observation], outliers: set[tuple[str, date]]) -> None:
-    with (PROCESSED_DIR / "clean.csv").open("w", encoding="utf-8", newline="") as file:
+def write_clean_csv(path: Path, rows: list[Observation], outliers: set[tuple[str, date]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["city", "date", "temperature_2m_mean", "below_zero", "is_outlier"])
         for row in rows:
@@ -160,7 +161,7 @@ def write_clean_csv(rows: list[Observation], outliers: set[tuple[str, date]]) ->
             ])
 
 
-def write_journal(raw_count: int, clean_count: int, outlier_count: int) -> None:
+def write_journal(path: Path, raw_count: int, clean_count: int, outlier_count: int) -> None:
     rules = [
         (
             "city, координаты",
@@ -228,7 +229,7 @@ def write_journal(raw_count: int, clean_count: int, outlier_count: int) -> None:
             "Флаг рассчитан для каждой строки",
         ),
     ]
-    with (PROCESSED_DIR / "cleaning_journal.csv").open("w", encoding="utf-8", newline="") as file:
+    with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow([
             "Поле", "Правило", "Почему подходит", "Строк до", "Строк после",
@@ -244,8 +245,19 @@ def main() -> None:
     outliers = find_outliers(rows)
 
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
-    write_clean_csv(rows, outliers)
-    write_journal(len(raw_rows), len(rows), len(outliers))
+    clean = PROCESSED_DIR / "clean.csv"
+    journal = PROCESSED_DIR / "cleaning_journal.csv"
+    for target in (clean, journal):
+        if target.exists() and not target.is_file():
+            raise ValueError(f"Вместо файла обнаружен другой объект — {target}")
+
+    # Сначала полностью записываем оба файла во временный каталог.
+    with TemporaryDirectory(dir=PROCESSED_DIR) as temp:
+        staging = Path(temp)
+        write_clean_csv(staging / clean.name, rows, outliers)
+        write_journal(staging / journal.name, len(raw_rows), len(rows), len(outliers))
+        for target in (clean, journal):
+            (staging / target.name).replace(target)
 
     print(f"Строк в снимке — {len(raw_rows)}, после очистки — {len(rows)}.")
     print(f"Удалено дубликатов — {len(raw_rows) - len(rows)}, отмечено выбросов — {len(outliers)}.")
